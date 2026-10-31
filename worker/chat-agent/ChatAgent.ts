@@ -242,21 +242,9 @@ export class ChatAgent extends Think<Env, State> {
   }
 
   private async ensureMessageCleanupSchedule(): Promise<void> {
-    const settings = getSettingsImpl(this);
-    if (!settings.alarm_enabled || !settings.message_cleanup_enabled) {
-      const schedules = await this.listSchedules();
-      for (const schedule of schedules) {
-        if (schedule.callback === "runMessageCleanup") {
-          await this.cancelSchedule(schedule.id);
-        }
-      }
-      return;
-    }
-
-    await this.scheduleEvery(
-      settings.alarm_interval_seconds,
-      "runMessageCleanup",
-    );
+    // Always cancel-then-reschedule so interval migrations (e.g. 60s → 1h)
+    // replace the old DO alarm instead of stacking another scheduleEvery.
+    await this.syncMessageCleanupSchedule();
   }
 
   async remind(payload: { message: string }) {

@@ -100,7 +100,7 @@
 | `disabled_report_series` | **개인** (UI) / ingest는 `"default"` | 개인 필터 ≠ cron 배치 |
 | `market_focus_series_id` | **개인** | |
 | `hidden_panels` | **전역 (`"default"`)** · Settings UI·쓰기 admin · 공개 읽기 `/api/panel-defaults` | Phase 4 |
-| `alarm_*` / `message_cleanup_*` | 백엔드 유지; UI 비노출 | 제품 설정 아님 |
+| `alarm_*` / `message_cleanup_*` | 백엔드 코드 유지(참고용); **기본 OFF**·기존 DO 강제 OFF; UI 비노출 | 제품 설정 아님 |
 
 ---
 

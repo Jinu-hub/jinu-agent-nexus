@@ -804,4 +804,31 @@ A/B/C·포팅 Wave가 바뀌면 [`MERGE_STRATEGY.md`](./MERGE_STRATEGY.md)도 �
   * 배포 후 Cloudflare Dashboard → Worker → Triggers에 Sunday 표현식 2개 노출
 * **의도적으로 안 함:** 평일 00/01 tick 제거·이동; Saturday-only; `targetMarketDate` 로직 변경 (여전히 previous UTC day)
 
+## 59. Message-cleanup 알람 간격 60s → 1h *(완료)*
+
+* **목적:** 숨긴 cleanup 알람이 게스트 ChatAgent DO를 **1분마다** 깨워 `onStart` → `refreshSystemPrompt` → R2 `skills/` List(Class A) 비용이 쌓이던 문제 완화. UI는 §44에서 이미 비노출.
+* **변경:**
+  * 기본 `alarm_interval_seconds` **60 → 3600** (`DEFAULT_ALARM_INTERVAL_SECONDS`)
+  * `ensureSettings`: 기존 DO row가 `< 3600`이면 **3600으로 UPDATE** (다음 wake 때 적용)
+  * `ensureMessageCleanupSchedule` → `syncMessageCleanupSchedule`만 호출 (cancel 후 재등록) — 예전 60s 알람이 쌓이지 않게
+* **수정 및 추가 파일:**
+  * `worker/chat-agent/settings.ts` — 기본값 + 마이그레이션 UPDATE
+  * `worker/chat-agent/ChatAgent.ts` — schedule ensure가 sync와 동일 경로
+  * docs: 본 절
+* **확인:** (§59.1에서 기본 OFF로 이관)
+* **의도적으로 안 함:** (당시) `alarm_enabled` 기본 false — → §59.1
+
+### 59.1 Message-cleanup 알람 기본 OFF *(완료)*
+
+* **목적:** 제품에서 안 쓰는 cleanup 알람을 **끄되**, 스케줄/`runMessageCleanup` 코드는 **향후 알람 기능 참고용으로 유지**.
+* **변경:**
+  * 기본 `alarm_enabled` / `message_cleanup_enabled` → **`false`**
+  * `ensureSettings` UPDATE: 기존 DO row가 ON이면 **둘 다 0**으로 강제 + 짧은 interval은 3600 유지
+  * 다음 `onStart` → `syncMessageCleanupSchedule`이 `runMessageCleanup` 스케줄 **cancel**
+* **수정 및 추가 파일:**
+  * `worker/chat-agent/settings.ts` — 기본값 OFF + 마이그레이션
+  * docs: 본 소절; `CLAUDE.md` settings 한 줄
+* **확인:** 배포 후 DO가 한 번 wake하면 스케줄 해제. R2 Class A 평탄 감소 예상.
+* **의도적으로 안 함:** cleanup/alarm 코드 삭제; Settings UI 복구; `onStart` `refreshSystemPrompt` 제거
+
 

@@ -153,11 +153,19 @@ type StoredSettings = {
   updated_at: string;
 };
 
+/**
+ * Message-cleanup DO alarm — kept as reference for a future product alarm,
+ * but **off by default**. Boilerplate left it on at 60s; every guest DO then
+ * woke every minute and `onStart` re-listed R2 skills (Class A cost).
+ * Interval stays 1h so a future enable is not a per-minute tax.
+ */
+export const DEFAULT_ALARM_INTERVAL_SECONDS = 3600;
+
 export const DEFAULT_CHAT_SETTINGS: ChatSettings = {
-  alarm_enabled: true,
-  message_cleanup_enabled: true,
+  alarm_enabled: false,
+  message_cleanup_enabled: false,
   message_retention_seconds: 300,
-  alarm_interval_seconds: 60,
+  alarm_interval_seconds: DEFAULT_ALARM_INTERVAL_SECONDS,
   content_lang: DEFAULT_CONTENT_LANG,
   hidden_panels: [...DEFAULT_HIDDEN_PANELS],
   disabled_report_series: [],
@@ -190,13 +198,13 @@ export function ensureSettings(agent: SqlAgentHost): void {
   void agent.sql`
     CREATE TABLE IF NOT EXISTS settings (
       id INTEGER PRIMARY KEY CHECK (id = 1),
-      alarm_enabled INTEGER NOT NULL DEFAULT 1
+      alarm_enabled INTEGER NOT NULL DEFAULT 0
         CHECK (alarm_enabled IN (0, 1)),
-      message_cleanup_enabled INTEGER NOT NULL DEFAULT 1
+      message_cleanup_enabled INTEGER NOT NULL DEFAULT 0
         CHECK (message_cleanup_enabled IN (0, 1)),
       message_retention_seconds INTEGER NOT NULL DEFAULT 300
         CHECK (message_retention_seconds >= 60),
-      alarm_interval_seconds INTEGER NOT NULL DEFAULT 60
+      alarm_interval_seconds INTEGER NOT NULL DEFAULT 3600
         CHECK (alarm_interval_seconds >= 60),
       content_lang TEXT NOT NULL DEFAULT 'ko'
         CHECK (content_lang IN ('ko', 'en')),
@@ -256,16 +264,37 @@ export function ensureSettings(agent: SqlAgentHost): void {
     )
     VALUES (
       1,
-      1,
-      1,
+      0,
+      0,
       300,
-      60,
+      ${DEFAULT_ALARM_INTERVAL_SECONDS},
       ${DEFAULT_CONTENT_LANG},
       ${JSON.stringify(DEFAULT_HIDDEN_PANELS)},
       '[]',
       '',
       ${new Date().toISOString()}
     )
+  `;
+
+  // Existing DOs may still have cleanup alarm ON (and/or 60s interval).
+  // Force off + sane interval; next onStart cancels runMessageCleanup schedules.
+  void agent.sql`
+    UPDATE settings
+    SET
+      alarm_enabled = 0,
+      message_cleanup_enabled = 0,
+      alarm_interval_seconds = CASE
+        WHEN alarm_interval_seconds < ${DEFAULT_ALARM_INTERVAL_SECONDS}
+        THEN ${DEFAULT_ALARM_INTERVAL_SECONDS}
+        ELSE alarm_interval_seconds
+      END,
+      updated_at = ${new Date().toISOString()}
+    WHERE id = 1
+      AND (
+        alarm_enabled = 1
+        OR message_cleanup_enabled = 1
+        OR alarm_interval_seconds < ${DEFAULT_ALARM_INTERVAL_SECONDS}
+      )
   `;
 }
 
