@@ -831,4 +831,17 @@ A/B/C·포팅 Wave가 바뀌면 [`MERGE_STRATEGY.md`](./MERGE_STRATEGY.md)도 �
 * **확인:** 배포 후 DO가 한 번 wake하면 스케줄 해제. R2 Class A 평탄 감소 예상.
 * **의도적으로 안 함:** cleanup/alarm 코드 삭제; Settings UI 복구; `onStart` `refreshSystemPrompt` 제거
 
+## 60. 리포트 새로고침 — `?date=`에 묶이지 않고 Latest 재조회 *(완료)*
+
+* **목적:** `/daily-market-issues?date=2026-11-20`처럼 날짜가 박힌 주소에서 새로고침 아이콘이 그 날만 다시 받아, 그 사이 나온 최신 발행일로 못 가던 문제.
+* **동작:**
+  * 새로고침 → `GET /api/market/latest-date`를 다시 호출하고 그 날짜로 이동. 주소의 `date`는 제거 (다음 브라우저 새로고침은 핀 없이 최신).
+  * Latest 버튼 → 이미 받아 둔 최신일로 이동하면서 `date`도 제거.
+  * 첫 진입의 `?date=`는 그대로 그 날을 연다 (공유 링크).
+* **수정 및 추가 파일:**
+  * `src/reports/ReportSurface.tsx` — `fetchReportLatestDate` / `clearDateSearchParam` / `refreshLatest`
+  * docs: 본 절
+* **확인 (로컬 2026-11-22):** `?date=2026-11-20`에서 새로고침 → 날짜 `2026-11-21`, 주소 `?lang=ko` (`date` 제거). `?date=2026-11-19`에서 Latest도 동일. `date` 없는 재진입은 11-21 유지. 11-21 최신은 주간 동반 슬롯.
+* **의도적으로 안 함:** 날짜 피커·화살표가 `?date=`를 다시 쓰는 것; 마켓 패널 Refresh; 첫 로드가 `?date=`를 무시하는 것
+
 

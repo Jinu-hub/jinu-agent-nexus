@@ -19,6 +19,8 @@
 //   PATCH /settings              → persist content_lang (header KO/EN toggle)
 //   GET  /api/report-series      → slug(s) → series rows
 //   GET  /api/market/latest-date → newest market_date across page series
+//   Refresh re-queries it and drops `?date=`. Latest jumps to the resolved day and drops `?date=` too.
+//   A pinned `?date=` still wins on the first load.
 //   GET  /api/market/adjacent-date → prev/next day that has a report (skip empty)
 //   GET  /api/market/day         → brief + voice + full report slots
 //   POST /api/market/for-you     → personalized summary (ReportForYou)
@@ -134,6 +136,39 @@ type TabId = (typeof TABS)[number]["id"];
 
 function isTabId(value: string | null): value is TabId {
   return TABS.some((t) => t.id === value);
+}
+
+type LatestDateResponse = {
+  ok?: boolean;
+  found?: boolean;
+  marketDate?: string | null;
+  seoulYesterday?: string;
+  message?: string;
+};
+
+/** Newest published day for these series. Throws on HTTP failure. */
+async function fetchReportLatestDate(
+  lang: string,
+  seriesIds: string[],
+): Promise<string> {
+  const qs = new URLSearchParams({ lang });
+  for (const id of seriesIds) qs.append("series_id", id);
+  const res = await fetch(`/api/market/latest-date?${qs}`);
+  const json = (await res.json()) as LatestDateResponse;
+  if (!res.ok && !json.ok) {
+    throw new Error(json.message || `latest-date HTTP ${res.status}`);
+  }
+  return json.found && typeof json.marketDate === "string"
+    ? json.marketDate
+    : (json.seoulYesterday ?? calendarYesterdayYmd());
+}
+
+/** Drop `?date=` so the next full load follows latest instead of a pinned day. */
+function clearDateSearchParam() {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has("date")) return;
+  url.searchParams.delete("date");
+  window.history.replaceState(null, "", url);
 }
 
 export default function ReportSurface({ page }: { page: ReportPage }) {
@@ -331,29 +366,15 @@ export default function ReportSurface({ page }: { page: ReportPage }) {
     [setLoading, setError, setDaySlots, setActiveSeriesId, page.slug],
   );
 
-  // Newest published day across path + companion series — also the initial date.
+  // Newest published day across path + companion series — also the initial date
+  // when the URL has no `?date=`. A pinned `?date=` wins until Refresh / Latest.
   useEffect(() => {
     if (pageSeriesRows.length === 0 || !lang) return;
     let active = true;
-    const qs = new URLSearchParams({ lang });
-    for (const row of pageSeriesRows) qs.append("series_id", row.id);
-    void fetch(`/api/market/latest-date?${qs}`)
-      .then(async (res) => {
-        const json = (await res.json()) as {
-          ok?: boolean;
-          found?: boolean;
-          marketDate?: string | null;
-          seoulYesterday?: string;
-          message?: string;
-        };
+    const ids = pageSeriesRows.map((row) => row.id);
+    void fetchReportLatestDate(lang, ids)
+      .then((next) => {
         if (!active) return;
-        if (!res.ok && !json.ok) {
-          throw new Error(json.message || `latest-date HTTP ${res.status}`);
-        }
-        const next =
-          json.found && typeof json.marketDate === "string"
-            ? json.marketDate
-            : (json.seoulYesterday ?? calendarYesterdayYmd());
         setLatestDate(next);
         setDate((prev) => prev ?? next);
       })
@@ -367,6 +388,23 @@ export default function ReportSurface({ page }: { page: ReportPage }) {
       active = false;
     };
   }, [seriesIdsKey, lang, pageSeriesRows]);
+
+  // Re-ask latest-date, show that day, and drop `?date=` so a reload is not pinned.
+  const refreshLatest = useCallback(async () => {
+    if (pageSeriesRows.length === 0 || !lang) return;
+    const ids = pageSeriesRows.map((row) => row.id);
+    setLoading(true);
+    try {
+      const next = await fetchReportLatestDate(lang, ids);
+      setLatestDate(next);
+      clearDateSearchParam();
+      if (date === next) await loadDay(ids, next, lang);
+      else setDate(next);
+    } catch {
+      if (date) await loadDay(ids, date, lang);
+      else setLoading(false);
+    }
+  }, [pageSeriesRows, lang, date, loadDay]);
 
   useEffect(() => {
     if (pageSeriesRows.length === 0 || !lang || !date) return;
@@ -606,7 +644,10 @@ export default function ReportSurface({ page }: { page: ReportPage }) {
             <button
               type="button"
               disabled={loading || date === effectiveLatest}
-              onClick={() => setDate(effectiveLatest)}
+              onClick={() => {
+                if (latestDate) clearDateSearchParam();
+                setDate(effectiveLatest);
+              }}
               className={cn(
                 "rounded-full px-2.5 py-1 text-[11px] font-medium text-muted-foreground",
                 "hover:bg-accent hover:text-foreground",
@@ -631,15 +672,9 @@ export default function ReportSurface({ page }: { page: ReportPage }) {
             </button>
             <button
               type="button"
-              disabled={loading || pageSeriesRows.length === 0 || !date || !lang}
+              disabled={loading || pageSeriesRows.length === 0 || !lang}
               onClick={() => {
-                if (pageSeriesRows.length > 0 && date && lang) {
-                  void loadDay(
-                    pageSeriesRows.map((r) => r.id),
-                    date,
-                    lang,
-                  );
-                }
+                void refreshLatest();
               }}
               className="rounded-full p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
               title={t("common.refresh")}
