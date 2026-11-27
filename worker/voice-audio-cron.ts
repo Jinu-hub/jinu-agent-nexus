@@ -8,7 +8,8 @@
 //   03:00 UTC Sundays (= KST 12:00) — late weekend drain (CF weekday: SUN)
 // Each tick: list pending (with lang filter) → generateVoiceAudio per row until
 // batch limit or queue empty. Zero pending → no TTS, no R2 writes.
-// All ticks use previous UTC day as targetMarketDate (same window).
+// Window: script_ready whose market_date is within the last 10 UTC days
+// (inclusive of today). Older rows stay pending. All ticks share this window.
 // ─────────────────────────────────────────────────────────────────────────
 
 import {
@@ -40,6 +41,29 @@ export function isVoiceAudioCron(cron: string): boolean {
 
 const DEFAULT_BATCH_LIMIT = 10;
 
+/** Inclusive lookback on market_date. Older script_ready rows are left alone. */
+export const VOICE_AUDIO_LOOKBACK_DAYS = 10;
+
+function utcTodayYmd(now: Date = new Date()): string {
+  return now.toISOString().slice(0, 10);
+}
+
+function shiftUtcYmd(ymd: string, deltaDays: number): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  return dt.toISOString().slice(0, 10);
+}
+
+/** Inclusive UTC market_date window for one cron tick. */
+export function voiceAudioMarketWindow(now: Date = new Date()): {
+  from: string;
+  to: string;
+} {
+  const to = utcTodayYmd(now);
+  return { from: shiftUtcYmd(to, -VOICE_AUDIO_LOOKBACK_DAYS), to };
+}
+
 export type VoiceAudioCronItemResult =
   | { id: string; ok: true; status: string; storage_key: string | null }
   | { id: string; ok: false; reason: string };
@@ -70,15 +94,10 @@ function parseBatchLimit(env: Env): number {
   return Math.min(n, 50);
 }
 
-function previousUtcDateYmd(now: Date = new Date()): string {
-  const prev = new Date(now);
-  prev.setUTCDate(now.getUTCDate() - 1);
-  return prev.toISOString().slice(0, 10);
-}
-
 /**
  * One Cron tick: process up to AUDIO_CRON_BATCH_LIMIT pending rows whose
- * market_date is the previous UTC day and whose lang_code passes the filter.
+ * market_date falls in the last VOICE_AUDIO_LOOKBACK_DAYS UTC days (inclusive)
+ * and whose lang_code passes the filter. Oldest created_at first.
  * Uses generateVoiceAudio (claim + TTS + R2 + completed).
  */
 export async function runVoiceAudioCron(
@@ -93,10 +112,11 @@ export async function runVoiceAudioCron(
   }
 
   const langFilter = resolveVoiceLangFilter(env);
-  const targetMarketDate = previousUtcDateYmd();
+  const window = voiceAudioMarketWindow();
   const pending = await listPendingContentAudio(env, {
     langFilter,
-    marketDate: targetMarketDate,
+    marketDateFrom: window.from,
+    marketDateTo: window.to,
   });
   const batchLimit = parseBatchLimit(env);
   const items: VoiceAudioCronItemResult[] = [];
@@ -130,7 +150,7 @@ export async function runVoiceAudioCron(
   return {
     ok: true,
     cron,
-    targetMarketDate,
+    targetMarketDate: `${window.from}..${window.to}`,
     langFilter: describeVoiceLangFilter(langFilter),
     pendingMatched: pending.length,
     attempted: items.length,

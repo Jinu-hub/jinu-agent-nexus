@@ -844,4 +844,15 @@ A/B/C·포팅 Wave가 바뀌면 [`MERGE_STRATEGY.md`](./MERGE_STRATEGY.md)도 �
 * **확인 (로컬 2026-11-22):** `?date=2026-11-20`에서 새로고침 → 날짜 `2026-11-21`, 주소 `?lang=ko` (`date` 제거). `?date=2026-11-19`에서 Latest도 동일. `date` 없는 재진입은 11-21 유지. 11-21 최신은 주간 동반 슬롯.
 * **의도적으로 안 함:** 날짜 피커·화살표가 `?date=`를 다시 쓰는 것; 마켓 패널 Refresh; 첫 로드가 `?date=`를 무시하는 것
 
+## 61. Voice Cron — 최근 10일 `script_ready` drain *(완료)*
+
+* **목적:** tick이 UTC 전날 `market_date`만 봐서, 01:00 UTC 이후에 들어온 스크립트(예: 2026-11-25 ko, 01:43 UTC)가 다음 날에도 영구 `script_ready`로 남던 문제.
+* **동작:** 세 tick 모두 `market_date`가 **UTC 오늘 포함 과거 10일**인 `script_ready`를 `created_at` 오래된 순으로 TTS. 언어 필터(`ja` 제외)와 tick당 batch cap(`AUDIO_CRON_BATCH_LIMIT`, 기본 10)은 유지. 창 밖 날짜는 그대로 둠. `targetMarketDate` 응답은 `YYYY-MM-DD..YYYY-MM-DD`.
+* **수정 및 추가 파일:**
+  * `worker/voice-audio-cron.ts` — `voiceAudioMarketWindow()` / `VOICE_AUDIO_LOOKBACK_DAYS = 10`
+  * `worker/content-audio-domain.ts` — `listPendingContentAudio`에 `marketDateFrom` / `marketDateTo`
+  * docs: `ARCHITECTURE.md`, `CLAUDE.md`, 본 절
+* **확인:** `voiceAudioMarketWindow(2026-11-27T00:00:00Z)` → `2026-11-17..2026-11-27`. 11/25 ko·en `script_ready`는 이 창에 포함. 배포 후 `POST /api/audio/cron/run` 한 번이면 그 행들이 대상.
+* **의도적으로 안 함:** batch cap 상향; `ja` 포함; 10일보다 오래된 backlog; market-vector cron의 전날 한정
+
 

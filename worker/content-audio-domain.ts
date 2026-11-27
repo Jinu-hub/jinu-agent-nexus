@@ -123,6 +123,12 @@ export type ListPendingOptions = {
    * Rows with a null market_date are excluded when this is set.
    */
   marketDate?: string;
+  /**
+   * Inclusive YYYY-MM-DD bounds on market_date. Null market_date is excluded
+   * when either bound is set. Compared as strings (dates are zero-padded).
+   */
+  marketDateFrom?: string;
+  marketDateTo?: string;
 };
 
 /**
@@ -157,6 +163,17 @@ export async function listPendingContentAudio(
   }
   if (options?.marketDate) {
     rows = rows.filter((row) => row.market_date?.slice(0, 10) === options.marketDate);
+  }
+  if (options?.marketDateFrom || options?.marketDateTo) {
+    const from = options.marketDateFrom;
+    const to = options.marketDateTo;
+    rows = rows.filter((row) => {
+      const date = row.market_date?.slice(0, 10);
+      if (!date) return false;
+      if (from && date < from) return false;
+      if (to && date > to) return false;
+      return true;
+    });
   }
   return rows;
 }

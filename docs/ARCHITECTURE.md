@@ -272,8 +272,9 @@ Called after: cold start, every chat turn, and most `@callable` mutations.
 `EMBEDDING_MODEL`, TTS / `AUDIO_CRON_*`.
 
 **Triggers:** Voice audio Cron `0 0 * * *` + catch-up `0 1 * * *` + Sunday
-`0 3 * * SUN` (UTC; previous-day `market_date` drain — empty pending is a
-no-op). Market vector Cron `5 0` / `5 1` + Sunday `5 3 * * SUN`.
+`0 3 * * SUN` (UTC; `script_ready` whose `market_date` is within the last 10
+UTC days, oldest first, batch cap — empty pending is a no-op). Market vector
+Cron `5 0` / `5 1` + Sunday `5 3 * * SUN` (still previous UTC day).
 
 **Secret** (`.dev.vars` / production):
 - `API_TOKEN` — Browser Live View + AI Gateway auth
